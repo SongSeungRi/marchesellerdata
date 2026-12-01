@@ -454,12 +454,11 @@ def show_app(team, sales_df, weather_df, regular_markets):
             .agg(총매출="sum", 평균매출="mean", 출점횟수="count")
             .reset_index()
         )
-        yr_sum["총매출_표시"]  = yr_sum["총매출"].apply(lambda x: f"{x:,.0f}원")
-        yr_sum["평균매출_표시"] = yr_sum["평균매출"].apply(lambda x: f"{x:,.0f}원")
+        yr_show = yr_sum[["연도","총매출","평균매출","출점횟수"]].rename(columns={
+            "총매출":"총 매출","평균매출":"평균 매출","출점횟수":"출점 횟수"
+        })
         st.dataframe(
-            yr_sum[["연도","총매출_표시","평균매출_표시","출점횟수"]].rename(columns={
-                "총매출_표시":"총 매출","평균매출_표시":"평균 매출","출점횟수":"출점 횟수"
-            }),
+            yr_show.style.format({"총 매출": "{:,.0f}원", "평균 매출": "{:,.0f}원"}),
             use_container_width=True, hide_index=True
         )
 
@@ -729,10 +728,19 @@ def show_app(team, sales_df, weather_df, regular_markets):
         # 테이블
         show = filtered[["날짜","시장명","날씨_표시","매출","지속가능기금"]].sort_values("날짜", ascending=False).copy()
         show["날짜"]       = show["날짜"].dt.strftime("%Y-%m-%d")
-        show["매출"]       = show["매출"].apply(lambda x: f"{x:,.0f}")
-        show["지속가능기금"] = show["지속가능기금"].apply(lambda x: f"{float(x):,.0f}" if pd.notna(x) else "-")
+        # 매출·지속가능기금은 숫자 그대로 두고 표시만 콤마 포맷 → 열 정렬이 숫자 크기순으로 동작
+        show["매출"]       = pd.to_numeric(show["매출"], errors="coerce")
+        show["지속가능기금"] = pd.to_numeric(show["지속가능기금"], errors="coerce")
         show = show.rename(columns={"날씨_표시":"날씨"})
-        st.dataframe(show, use_container_width=True, hide_index=True)
+        st.dataframe(
+            show.style.format({"매출": "{:,.0f}", "지속가능기금": "{:,.0f}"}, na_rep="-"),
+            use_container_width=True, hide_index=True
+        )
+
+        # PDF에는 콤마가 들어간 문자열 버전을 넘김
+        show_pdf = show.copy()
+        show_pdf["매출"]       = show_pdf["매출"].apply(lambda x: f"{x:,.0f}" if pd.notna(x) else "-")
+        show_pdf["지속가능기금"] = show_pdf["지속가능기금"].apply(lambda x: f"{x:,.0f}" if pd.notna(x) else "-")
 
         # 버튼 2개
         col_a, col_b = st.columns(2)
@@ -745,7 +753,7 @@ def show_app(team, sales_df, weather_df, regular_markets):
             )
         with col_b:
             # PDF 생성 후 다운로드
-            pdf_bytes = generate_pdf(team, show, total_s, total_f, yr_label, mo_label, mk_label)
+            pdf_bytes = generate_pdf(team, show_pdf, total_s, total_f, yr_label, mo_label, mk_label)
             st.download_button(
                 "🖨️ PDF 다운로드", pdf_bytes,
                 f"마르쉐_{team}_매출내역.pdf", "application/pdf",
