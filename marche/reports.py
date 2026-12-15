@@ -12,7 +12,7 @@ from . import ai
 from . import data as D
 from . import datasets as DS
 
-BLOCKS = ["핵심 지표", "시장별 비교", "시장일별 표", "팀분류별 요약", "카테고리별 요약", "매출 상위·하위 팀",
+BLOCKS = ["핵심 지표", "시장별 비교", "시장일별 표", "소속팀별 요약", "카테고리별 요약", "매출 상위·하위 팀",
           "날씨·방문객 영향", "전년 동기 대비", "KPI 달성 현황"]
 GREEN = "27500A"
 LIGHT = "EAF3DE"
@@ -88,10 +88,10 @@ def build_pack(ctx, rtype, markets, start, end, blocks, kpi_eval=None):
         T["시장별 비교"] = g.sort_values("총매출", ascending=False)
     if "시장일별 표" in blocks:
         T["시장일별 표"] = md[["날짜", "시장명", "날씨", "총방문객", "출점팀수", "매출", "팀당평균매출"]].sort_values("날짜")
-    if "팀분류별 요약" in blocks:
-        T["팀분류별 요약"] = DS.build(ctx, "팀분류별 요약", markets, start, end)
+    if "소속팀별 요약" in blocks:
+        T["소속팀별 요약"] = DS.build(ctx, "소속팀별 요약", markets, start, end)
     if "카테고리별 요약" in blocks:
-        for dim in ["소속팀", "카테고리1"]:
+        for dim in ["카테고리1"]:
             t_ = DS.build(ctx, f"{dim}별 요약", markets, start, end)
             if not t_.empty and (t_[dim] != "미지정").any():
                 T[f"{dim}별 요약"] = t_[[dim, "출점", "팀수", "총매출", "평균매출", "매출 비중(%)", "최고 매출 팀"]]
@@ -100,7 +100,7 @@ def build_pack(ctx, rtype, markets, start, end, blocks, kpi_eval=None):
         if len(md) > 2:
             tm = tm[tm["출점"] >= 2] if (tm["출점"] >= 2).sum() >= 10 else tm
         tm = tm.sort_values("평균매출", ascending=False)
-        cols = ["출점팀", "팀분류"] + (["카테고리1"] if "카테고리1" in tm.columns else []) + ["출점", "평균매출", "총매출"]
+        cols = ["출점팀", "소속팀"] + (["카테고리1"] if "카테고리1" in tm.columns else []) + ["출점", "평균매출", "총매출"]
         T["평균 매출 상위 10팀"] = tm.head(10)[cols]
         T["평균 매출 하위 10팀"] = tm.tail(10).iloc[::-1][cols]
     if "날씨·방문객 영향" in blocks:
@@ -183,10 +183,10 @@ def draft_basic(pack, purpose):
         summary += f" 전년 같은 기간보다 매출이 {n['전년 동기 대비']} 변했음."
     sections = [{"heading": "운영 개요", "body": summary}]
     T = pack["tables"]
-    if "팀분류별 요약" in T and not T["팀분류별 요약"].empty:
-        top = T["팀분류별 요약"].iloc[0]
-        sections.append({"heading": "팀분류별 현황",
-                         "body": f"매출 비중이 가장 큰 분류는 {top['팀분류']}({top['매출 비중(%)']:.1f}%)이며 "
+    if "소속팀별 요약" in T and not T["소속팀별 요약"].empty:
+        top = T["소속팀별 요약"].iloc[0]
+        sections.append({"heading": "소속팀별 현황",
+                         "body": f"매출 비중이 가장 큰 분류는 {top['소속팀']}({top['매출 비중(%)']:.1f}%)이며 "
                                  f"팀당 평균 매출은 {top['평균매출']:,.0f}원임."})
     if "카테고리1별 요약" in T and not T["카테고리1별 요약"].empty:
         k = T["카테고리1별 요약"].sort_values("평균매출", ascending=False).iloc[0]

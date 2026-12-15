@@ -1,6 +1,6 @@
 """출점팀 카테고리별 분석 (날짜별·시장별 페이지 공용)
 
-분류 기준: 팀분류(매출 원본) / 소속팀 / 카테고리1 / 카테고리2 / 카테고리3 / 카테고리 전체(1~3 합침)
+분류 기준: 소속팀 / 카테고리1 / 카테고리2 / 카테고리3 / 카테고리 전체(1~3 합침) — 모두 팀 리스트 기준
 """
 import numpy as np
 import pandas as pd
@@ -22,7 +22,7 @@ def dim_picker(df, key, label="분류 기준", default=None):
     dim = dim or default
     if dim == C.CAT_ALL:
         st.caption("카테고리 전체: 팀이 가진 카테고리1~3 각각에 한 번씩 들어가요. 그래서 분류별 합계를 더하면 전체 매출보다 커요.")
-    elif dim != "팀분류":
+    else:
         st.caption(f"'{dim}'은 팀 리스트(정규·파일럿·게스트)에서 가져와요. 리스트에 값이 없는 팀은 '{C.UNSET}'으로 묶여요.")
     return dim
 

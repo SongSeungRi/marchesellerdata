@@ -39,7 +39,7 @@ def render(ctx):
             st.success("적용했어요.")
             for line in log:
                 st.caption(line)
-    pool = sorted({t for v in lists.values() for t in v["df"]["팀명"]})
+    pool = sorted({str(t) for v in lists.values() for t in v["df"]["팀명"] if str(t).strip()})
     found = {k: len(v["df"]) for k, v in lists.items()}
     c = st.columns(5)
     c[0].metric("정규리스트", f"{found.get('정규', 0)}팀")
@@ -68,7 +68,7 @@ def unmatched(un, pool, lists):
         st.success("모든 출점팀명이 리스트와 맞아요 👍")
         return
     g = (un.groupby("출점팀").agg(출점=("날짜", "count"), 첫출점=("날짜", "min"), 마지막출점=("날짜", "max"),
-                               팀분류=("팀분류", lambda x: x.mode().iat[0] if not x.mode().empty else ""),
+                               소속팀=("소속팀", lambda x: ""),   # 리스트에 없는 팀이라 비워 둠 (추가할 때 입력)
                                시장=("시장명", lambda x: ", ".join(sorted(set(x)))), 총매출=("매출", "sum"))
            .reset_index().sort_values("출점", ascending=False))
     sg = g["출점팀"].map(lambda n: suggest(n, pool))
@@ -80,7 +80,7 @@ def unmatched(un, pool, lists):
                "'이름 바로잡기'는 대시보드 안에서 이름을 합쳐 보여 주고, 원하면 원본 매출 시트의 칸도 고쳐요. "
                "'리스트에 추가'는 해당 리스트 탭 맨 아래에 새 행을 붙여요.")
     ed = st.data_editor(
-        g[["출점팀", "출점", "첫출점", "마지막출점", "팀분류", "시장", "총매출", "비슷한 리스트 팀명", "유사도(%)",
+        g[["출점팀", "출점", "첫출점", "마지막출점", "소속팀", "시장", "총매출", "비슷한 리스트 팀명", "유사도(%)",
            "조치", "바로잡을 이름"]],
         hide_index=True, key="tm_editor", height=min(40 + 35 * len(g), 560),
         disabled=["출점팀", "출점", "첫출점", "마지막출점", "시장", "총매출", "비슷한 리스트 팀명", "유사도(%)"],
@@ -91,7 +91,7 @@ def unmatched(un, pool, lists):
             "마지막출점": st.column_config.DateColumn(format="YYYY-MM-DD"),
             "조치": st.column_config.SelectboxColumn(options=ACTIONS, required=True),
             "바로잡을 이름": st.column_config.SelectboxColumn(options=pool, help="리스트에 있는 정확한 팀명"),
-            "팀분류": st.column_config.TextColumn(help="리스트에 추가할 때 함께 적혀요"),
+            "소속팀": st.column_config.TextColumn(help="리스트에 추가할 때 함께 적혀요"),
         })
     with st.expander("원본 행 보기 (어느 시트·몇 행인지)"):
         pick = st.selectbox("팀", g["출점팀"].tolist(), key="tm_rows_pick")
@@ -123,7 +123,7 @@ def apply(todo, un, lists, fix_sheet):
                 log += fix_source_cells(un[un["출점팀"] == name], target)
         else:
             label = act.replace("리스트에 추가", "")
-            res = append_to_list(lists.get(label), name, r["팀분류"])
+            res = append_to_list(lists.get(label), name, r["소속팀"])
             (log if res.startswith("✔") else manual).append(res)
     store.put("team_fix", fix)
     D.clear_cache()

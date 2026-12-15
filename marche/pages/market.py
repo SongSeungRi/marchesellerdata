@@ -26,15 +26,15 @@ def wgroup(w):
 WG_ORDER = ["맑음", "흐림·구름", "비·눈"]
 
 
-def annual_table(md, td, dim="팀분류"):
-    """시장 연간 데이터: 시장일별 + 분류(기본 팀분류)별 팀수/총매출/평균매출"""
+def annual_table(md, td, dim="소속팀"):
+    """시장 연간 데이터: 시장일별 + 분류(기본 소속팀)별 팀수/총매출/평균매출"""
     base = md[["날짜", "시장명", "날씨", "최고기온", "총방문객", "매출", "출점팀수", "팀당평균매출",
                "방문객당매출", "지속가능기금"]].copy()
-    cd = D.category_by_day(D.by_dim(td, dim).assign(팀분류=lambda d: d["분류"]))
+    cd = D.category_by_day(D.by_dim(td, dim).assign(소속팀=lambda d: d["분류"]))
     cd = cd[cd.set_index(["날짜", "시장명"]).index.isin(base.set_index(["날짜", "시장명"]).index)]
     if not cd.empty:
-        wide = cd.pivot_table(index=["날짜", "시장명"], columns="팀분류", values=["팀수", "총매출", "평균매출"])
-        cats = sorted(cd["팀분류"].unique())
+        wide = cd.pivot_table(index=["날짜", "시장명"], columns="소속팀", values=["팀수", "총매출", "평균매출"])
+        cats = sorted(cd["소속팀"].unique())
         wide.columns = [f"{c}·{v}" for v, c in wide.columns]
         wide = wide[[f"{c}·{v}" for c in cats for v in ["팀수", "총매출", "평균매출"] if f"{c}·{v}" in wide.columns]]
         base = base.merge(wide.reset_index(), on=["날짜", "시장명"], how="left")
@@ -88,7 +88,7 @@ def render(ctx):
     with t_cat:
         catx.period_section(t, m, td, f"mk_cat_{mk}")
     with t_tbl:
-        tdim = catx.dim_picker(t, "mk_tbl_dim", "표에 펼칠 분류 기준", default="팀분류")
+        tdim = catx.dim_picker(t, "mk_tbl_dim", "표에 펼칠 분류 기준", default="소속팀")
         tbl = annual_table(m, t, tdim)
         money = [c for c in tbl.columns if c in ("매출", "팀당평균매출", "방문객당매출", "지속가능기금")
                  or c.endswith("총매출") or c.endswith("평균매출")]
@@ -258,7 +258,7 @@ def day_peek(td, mk, d):
         if h2.button("날짜별 분석에서 자세히 →", key=f"peek_go_{mk}_{d:%Y%m%d}"):
             nav.go_daily(mk, d)
         a, b = st.columns(2)
-        cols = ["팀분류", "출점팀", "매출"]
+        cols = ["소속팀", "출점팀", "매출"]
         with a:
             st.caption("매출 상위 5")
             ui.table(day.head(5)[cols], f"peek_top_{mk}_{d:%Y%m%d}", money=["매출"])

@@ -15,7 +15,7 @@ SORTS = {
     "최근 1년 평균 대비(%)": "1년평균 대비(%)",
     "직전 같은 시장 대비(원)": "직전같은시장 대비(원)",
     "팀명": "출점팀",
-    "팀분류": "팀분류",
+    "소속팀": "소속팀",
 }
 
 
@@ -41,12 +41,12 @@ def build_list(td, mk, d):
     t["직전시장 대비(%)"] = D.pct(t["매출"], t["직전시장 매출"])
     t["1년평균 대비(%)"] = D.pct(t["매출"], t["최근1년 평균"])
     t["순위"] = t["매출"].rank(ascending=False, method="min").astype(int)
-    t["분류내 순위"] = t.groupby("팀분류")["매출"].rank(ascending=False, method="min").astype(int)
+    t["분류내 순위"] = t.groupby("소속팀")["매출"].rank(ascending=False, method="min").astype(int)
     t["매출 비중(%)"] = t["매출"] / t["매출"].sum() * 100
     return t
 
 
-LIST_COLS = ["순위", "분류내 순위", "팀분류", "출점팀", "리스트", "소속팀", "카테고리1", "카테고리2", "카테고리3",
+LIST_COLS = ["순위", "분류내 순위", "소속팀", "출점팀", "리스트", "카테고리1", "카테고리2", "카테고리3",
              "매출", "매출 비중(%)",
              "직전같은시장일", "직전같은시장 매출", "직전같은시장 대비(원)", "직전같은시장 대비(%)",
              "직전시장일", "직전시장명", "직전시장 매출", "직전시장 대비(%)",
@@ -101,12 +101,12 @@ def render(ctx):
                     v = r[col]
                     tail = ui.pill(v) if pd.notna(v) else ""
                     st.markdown(f"<div style='font-size:13px;margin:2px 0'>{r['출점팀']} <span class='muted'>"
-                                f"{r['팀분류']} · {r['매출']:,.0f}원</span> {tail}</div>", unsafe_allow_html=True)
+                                f"{r['소속팀']} · {r['매출']:,.0f}원</span> {tail}</div>", unsafe_allow_html=True)
                 if len(df_) > 8:
                     st.caption(f"외 {len(df_) - 8}팀 — 아래 표에서 정렬해 보세요")
 
     # ── 카테고리별 분석 ───────────────────────────────────
-    cmap = ui.cat_colors(td["팀분류"].unique())
+    cmap = ui.cat_colors(td["소속팀"].unique())
     dim = catx.day_section(td, mk, d, None if pr is None else pr["날짜"], "daily_cat")
 
     # ── 출점팀 순위 ───────────────────────────────────────
@@ -129,7 +129,7 @@ def render(ctx):
             if lf:
                 v = v[v["리스트"].isin(lf)]
             asc = order == "낮은순"
-            if SORTS[sort_label] in ("출점팀", "팀분류"):
+            if SORTS[sort_label] in ("출점팀", "소속팀"):
                 asc = not asc
             v = v.sort_values(SORTS[sort_label], ascending=asc, na_position="last")
             chosen = team_bar(v.head(topn), cmap, f"daily_bar_{dim}_{c}")
@@ -138,7 +138,7 @@ def render(ctx):
                            money=["매출", "직전같은시장 매출", "직전같은시장 대비(원)", "직전시장 매출", "최근1년 평균", "지속가능기금"],
                            count=["순위", "분류내 순위", "최근1년 출점"],
                            pct=["직전같은시장 대비(%)", "직전시장 대비(%)", "1년평균 대비(%)"], dec=["매출 비중(%)"],
-                           dates=["직전같은시장일", "직전시장일"], hidden=["분류내 순위", "매출 비중(%)", "직전시장명", "최근1년 출점", "지속가능기금", "소속팀",
+                           dates=["직전같은시장일", "직전시장일"], hidden=["분류내 순위", "매출 비중(%)", "직전시장명", "최근1년 출점", "지속가능기금",
                                    "카테고리2", "카테고리3"],
                            select=True, pinned=["출점팀"], download_name=f"{d:%Y%m%d}_{mk}_{c}_출점팀매출")
             if idx is not None:
@@ -157,8 +157,8 @@ def team_bar(v, cmap, key):
     fig = go.Figure()
     fig.add_trace(go.Bar(
         y=v["출점팀"], x=v["매출"], orientation="h", name="이번 매출", showlegend=False,
-        marker_color=[cmap.get(c, C.MUTED) for c in v["팀분류"]],
-        customdata=np.stack([v["출점팀"], v["팀분류"], v["직전같은시장 매출"].fillna(-1),
+        marker_color=[cmap.get(c, C.MUTED) for c in v["소속팀"]],
+        customdata=np.stack([v["출점팀"], v["소속팀"], v["직전같은시장 매출"].fillna(-1),
                              v["직전같은시장 대비(%)"].fillna(0)], axis=1),
         hovertemplate="%{customdata[0]} (%{customdata[1]})<br>매출 %{x:,.0f}원<br>"
                       "직전 같은 시장 %{customdata[2]:,.0f}원 (%{customdata[3]:+.1f}%)<extra></extra>"))
@@ -198,5 +198,5 @@ def team_detail(td, team, mk, d):
     ui.date_axis(fig)
     ui.chart(fig, key=f"team_detail_{team}")
     with st.expander("출점 내역 전체"):
-        ui.table(h[["날짜", "시장명", "팀분류", "매출", "지속가능기금"]].sort_values("날짜", ascending=False),
+        ui.table(h[["날짜", "시장명", "소속팀", "매출", "지속가능기금"]].sort_values("날짜", ascending=False),
                  f"team_hist_{team}", money=["매출", "지속가능기금"], dates=["날짜"], download_name=f"{team}_출점내역")

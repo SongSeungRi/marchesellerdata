@@ -101,8 +101,9 @@ def _build():
 def _list_df(teams):
     rows = [["마르쉐 팀 리스트"] + [""] * 6, [""] * 7, [""] * 7,
             ["번호", "소속팀", "팀명", "카테고리1", "카테고리2", "카테고리3", "비밀번호"]]
-    rows += [[str(i + 1), t["팀분류"] + "팀", t["팀명"], t["c1"], t["c2"], t["c3"], t["팀명"] + "0000"]
+    rows += [[str(i + 1), t["팀분류"] + "팀", t["팀명"], t["c1"], t["c2"], t["c3"] or None, t["팀명"] + "0000"]
              for i, t in enumerate(teams)]
+    rows += [[None, None, None, None, None, None, None]]     # 실제 시트처럼 빈 행·빈 칸 포함
     return pd.DataFrame(rows[1:], columns=rows[0])
 
 

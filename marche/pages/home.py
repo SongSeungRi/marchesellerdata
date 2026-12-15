@@ -67,12 +67,12 @@ def render(ctx):
         if down.empty:
             st.caption("없음 👍")
         for _, r in down.head(6).iterrows():
-            st.markdown(f"<div style='font-size:13px'>{r['출점팀']} <span class='muted'>{r['팀분류']} · "
+            st.markdown(f"<div style='font-size:13px'>{r['출점팀']} <span class='muted'>{r['소속팀']} · "
                         f"{r['매출']:,.0f}원 (직전 {r['직전같은시장 매출']:,.0f}원)</span> {ui.pill(r['직전같은시장 대비(%)'])}</div>",
                         unsafe_allow_html=True)
         st.caption("이번 시장 매출 하위 5팀")
         for _, r in low.iterrows():
-            st.markdown(f"<div style='font-size:13px'>{r['출점팀']} <span class='muted'>{r['팀분류']} · "
+            st.markdown(f"<div style='font-size:13px'>{r['출점팀']} <span class='muted'>{r['소속팀']} · "
                         f"{r['매출']:,.0f}원</span></div>", unsafe_allow_html=True)
 
         st.markdown(f"##### {year}년 시장별")

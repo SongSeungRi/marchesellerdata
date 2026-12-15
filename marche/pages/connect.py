@@ -75,6 +75,46 @@ def source_block(key, title, fields, src, help_text):
             "map": {r["변수"]: str(r["열 (A, B … 또는 헤더 이름)"] or "").strip() for _, r in ed.iterrows()}}
 
 
+def list_preview(sheet_id, tabs, market_tab, team_h, attr_h):
+    """팀 리스트 탭을 실제로 읽어서 헤더를 찾았는지, 몇 팀이 들어왔는지 보여 줌"""
+    cols = st.columns(3)
+    for col, (label, tab) in zip(cols, tabs.items()):
+        with col:
+            st.markdown(f"**{label}리스트** · `{tab}` 탭")
+            if not tab.strip():
+                st.caption("탭 이름이 비어 있어요.")
+                continue
+            try:
+                body, header = D._list_from_raw(D.read_tab(sheet_id, tab.strip()), team_h)
+            except Exception as e:
+                st.error(f"읽지 못했어요: {e}")
+                continue
+            if header is None:
+                st.error(f"'{team_h}' 헤더를 찾지 못했어요.")
+                continue
+            st.success(f"{len(body)}팀 읽음")
+            found = []
+            for a in C.TEAM_ATTRS:
+                hname = (attr_h.get(a) or a).strip()
+                ok = hname in body.columns
+                n = int((body[hname].astype(str).str.strip() != "").sum()) if ok else 0
+                found.append(f"{'✅' if ok else '❌'} {a} (`{hname}`){f' · 값 있는 팀 {n}' if ok else ' · 헤더 없음'}")
+            st.markdown("<br>".join(found), unsafe_allow_html=True)
+            show = ["팀명"] + [(attr_h.get(a) or a).strip() for a in C.TEAM_ATTRS
+                              if (attr_h.get(a) or a).strip() in body.columns]
+            st.dataframe(body[show].head(10), hide_index=True)
+            if len(body) > 10:
+                st.caption(f"처음 10팀만 보여요 (전체 {len(body)}팀)")
+    if market_tab.strip():
+        try:
+            mdf = D.read_tab(sheet_id, market_tab.strip())
+            names = [str(mdf.columns[0])] + mdf.iloc[:, 0].astype(str).tolist() if not mdf.empty else []
+            names = [n.strip() for n in names if n.strip() and n.strip() not in ("nan", "시장명")]
+            st.markdown(f"**정규시장** · `{market_tab}` 탭 — {len(names)}개: " + ", ".join(names))
+        except Exception as e:
+            st.error(f"정규시장 탭을 읽지 못했어요: {e}")
+
+
 def sources_ui():
     src = store.sources()
     st.caption("시트 구조가 바뀌거나 다른 시트를 쓰게 되면 여기서 바꾸고 저장하세요. 열은 'A' 같은 열 문자나 "
@@ -102,6 +142,9 @@ def sources_ui():
     h = st.columns(5)
     team_h = h[0].text_input("팀명 헤더", l.get("team_header") or "팀명")
     attr_h = {a: h[i + 1].text_input(f"{a} 헤더", ah.get(a, a), key=f"src_attr_{a}") for i, a in enumerate(C.TEAM_ATTRS)}
+    if st.button("👀 팀 리스트 미리보기", key="src_lists_pv"):
+        list_preview(store.sheet_id_from(lid), {"정규": reg, "파일럿": pil, "게스트": gue}, mkt,
+                     team_h.strip() or "팀명", attr_h)
     x, y, _ = st.columns([1, 1, 3])
     if x.button("💾 연결 설정 저장", type="primary"):
         store.put("sources", {"sales": new_sales, "weather": new_weather,

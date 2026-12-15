@@ -45,7 +45,7 @@ def read_tab(sheet_id, tab):
     """탭 전체를 문자열 표로. 서비스 계정이 있으면 API(정확), 없으면 공개 CSV(gviz)."""
     if SAMPLE_MODE:
         from . import sample
-        return sample.tab(sheet_id, tab)
+        return sample.tab(sheet_id, tab).fillna("")
     gc = store.gclient()
     if gc is not None:
         try:
@@ -54,14 +54,14 @@ def read_tab(sheet_id, tab):
                 return pd.DataFrame()
             width = max(len(r) for r in vals)
             vals = [r + [""] * (width - len(r)) for r in vals]
-            return pd.DataFrame(vals[1:], columns=[str(c).strip() for c in vals[0]])
+            return pd.DataFrame(vals[1:], columns=[str(c).strip() for c in vals[0]]).fillna("")
         except Exception:
             pass   # 권한이 없으면 공개 CSV 로 재시도
     url = (f"https://docs.google.com/spreadsheets/d/{sheet_id}/gviz/tq?tqx=out:csv&sheet="
            + quote(str(tab)))
-    df = pd.read_csv(url, header=0, dtype=str)
+    df = pd.read_csv(url, header=0, dtype=str, keep_default_na=False)
     df.columns = [str(c).strip() for c in df.columns]
-    return df
+    return df.fillna("")
 
 
 def pick(df, spec):
@@ -96,7 +96,8 @@ def to_num(s):
 
 
 def clean_text(s):
-    return s.astype(str).str.strip().replace({"nan": "", "None": "", "NaN": "", "<NA>": ""})
+    # pandas 3 는 astype(str) 에서도 빈 값(NaN)을 그대로 두므로 먼저 빈 글자로 바꿈
+    return s.astype(object).where(s.notna(), "").astype(str).str.strip().replace({"nan": "", "None": "", "NaN": "", "<NA>": ""})
 
 
 def mkey(s):
@@ -119,9 +120,6 @@ def _load_sales(src_json, fix_json):
             continue
         df = pd.DataFrame({f: pick(raw, spec) for f, spec in src["map"].items()
                            if pick(raw, spec) is not None})
-        for a in C.TEAM_ATTRS:                      # 매출 시트에 같은 헤더가 있으면 그 값을 우선 사용
-            if a in [str(c).strip() for c in raw.columns]:
-                df["_시트_" + a] = raw[[c for c in raw.columns if str(c).strip() == a][0]].values
         df["원본탭"] = str(tab)
         df["원본행"] = np.arange(len(raw)) + 2   # 시트 행 번호 (헤더=1행)
         frames.append(df)
@@ -134,7 +132,7 @@ def _load_sales(src_json, fix_json):
     df["날짜"] = pd.to_datetime(df["날짜"], errors="coerce")
     df["매출"] = to_num(df["매출"])
     df["지속가능기금"] = to_num(df["지속가능기금"])
-    for c in ["시장명", "팀분류", "정규", "출점팀"]:
+    for c in ["시장명", "정규", "출점팀"]:
         df[c] = clean_text(df[c])
     df["원본팀명"] = df["출점팀"]
     if fix:
@@ -142,7 +140,6 @@ def _load_sales(src_json, fix_json):
     df = df.dropna(subset=["날짜", "매출"])
     df = df[df["매출"] > 0]
     df = df[~df["출점팀"].isin(["", "출점팀", "출점팀명", "NA"])]
-    df["팀분류"] = df["팀분류"].replace("", "미분류")
     df["연도"] = df["날짜"].dt.year.astype(int)
     df["월"] = df["날짜"].dt.month.astype(int)
     return df.reset_index(drop=True), errors
@@ -185,7 +182,7 @@ def _list_from_raw(raw, team_header="팀명"):
     """팀명 헤더가 있는 행을 찾아 표로. (_row = 시트 행 번호, 팀명 열은 항상 '팀명'으로 통일)"""
     if raw is None or raw.empty:
         return pd.DataFrame(columns=["팀명", "_row"]), None
-    rows = [list(raw.columns)] + raw.astype(str).values.tolist()
+    rows = [[str(c) for c in raw.columns]] + raw.fillna("").astype(str).values.tolist()
     hdr = None
     for i, r in enumerate(rows):
         if any(str(v).strip() == team_header for v in r):
@@ -265,27 +262,23 @@ def team_attr_table(lists, attr_headers):
 
 def attach_team_attrs(sales, lists, attr_headers):
     attrs = team_attr_table(lists, attr_headers)
+    sales = sales.drop(columns=[c for c in C.TEAM_ATTRS + ["팀분류"] if c in sales.columns])
     sales = sales.merge(attrs, on="출점팀", how="left")
-    for a in C.TEAM_ATTRS:
-        col = sales[a].fillna("") if a in sales else pd.Series("", index=sales.index)
-        if "_시트_" + a in sales.columns:
-            sheet = clean_text(sales["_시트_" + a])
-            col = sheet.where(sheet != "", col)
-            sales = sales.drop(columns="_시트_" + a)
-        sales[a] = col.replace("", C.UNSET)
+    for a in C.TEAM_ATTRS:     # 매출 시트 값은 쓰지 않고 팀 리스트 값만 사용
+        sales[a] = clean_text(sales[a]).replace("", C.UNSET)
     return sales
 
 
-# ── 분류 기준 (팀분류 / 소속팀 / 카테고리1~3 / 카테고리 전체) ──
+# ── 분류 기준 (소속팀 / 카테고리1~3 / 카테고리 전체) — 모두 팀 리스트 기준 ──
 def dims(df):
     """값이 실제로 있는 분류 기준 목록"""
-    out = ["팀분류"]
+    out = []
     for a in C.TEAM_ATTRS:
         if a in df.columns and (df[a] != C.UNSET).any():
             out.append(a)
     if sum(1 for a in ["카테고리1", "카테고리2", "카테고리3"] if a in out) >= 2:
         out.append(C.CAT_ALL)
-    return out
+    return out or ["소속팀"]
 
 
 def by_dim(df, dim):
@@ -317,9 +310,9 @@ def team_day(sales):
     """팀 × 시장일 1행 (같은 팀이 한 시장에 여러 줄이면 합산)"""
     if sales.empty:
         return sales
-    extra = {a: (a, "first") for a in C.TEAM_ATTRS if a in sales.columns}
+    extra = {a: (a, "first") for a in C.TEAM_ATTRS if a in sales.columns and a != "소속팀"}
     return (sales.groupby(["날짜", "시장명", "출점팀"], as_index=False)
-                 .agg(팀분류=("팀분류", "first"), 정규=("정규", "first"), 리스트=("리스트", "first"), **extra,
+                 .agg(소속팀=("소속팀", "first"), 정규=("정규", "first"), 리스트=("리스트", "first"), **extra,
                       매출=("매출", "sum"), 지속가능기금=("지속가능기금", "sum"),
                       연도=("연도", "first"), 월=("월", "first")))
 
@@ -360,8 +353,8 @@ def market_day(td, weather=None):
 
 
 def category_by_day(td):
-    """시장일 × 팀분류: 팀수, 총매출, 평균매출"""
-    return (td.groupby(["날짜", "시장명", "팀분류"], as_index=False)
+    """시장일 × 소속팀: 팀수, 총매출, 평균매출"""
+    return (td.groupby(["날짜", "시장명", "소속팀"], as_index=False)
               .agg(팀수=("출점팀", "nunique"), 총매출=("매출", "sum"))
               .assign(평균매출=lambda d: d["총매출"] / d["팀수"]))
 
