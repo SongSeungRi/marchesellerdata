@@ -1,0 +1,77 @@
+"""기본 설정값. 화면의 [데이터 연결] 페이지에서 바꾼 값이 저장소에 있으면 그것이 우선합니다."""
+import copy
+
+SALES_SHEET_ID = "1-ATlZN-VmstKUkuee83nJhW-tAaEmojk0uPuC329ELY"
+WEATHER_SHEET_ID = "1TfQTCPs8W14Pb5Nn_KG4WtthtTa4k0XrfXSM_jedqIk"
+CONFIG_SHEET_ID = "11g3CLTwzsDObWPNUkpLB3iJ45UbMpGC49G6VICwW12k"
+LEGACY_ADMIN_PASSWORD = "farmers24@#$%"   # secrets.toml 에 admin_password 가 없을 때만 사용
+
+# 설정을 저장할 탭 이름 (설정 시트 안에 자동 생성)
+STORE_TAB = "대시보드_저장소"
+
+# 매출 원본에서 읽는 표준 변수 (열 문자 또는 헤더 이름으로 매칭)
+SALES_FIELDS = {
+    "날짜": "시장일",
+    "시장명": "시장명",
+    "팀분류": "팀분류 (농부/요리/수공예 …)",
+    "정규": "정규 여부",
+    "성격": "성격",
+    "속성": "속성",
+    "출점팀": "출점팀명",
+    "매출": "매출총액",
+    "지속가능기금": "지속가능기금",
+}
+WEATHER_FIELDS = {
+    "날짜": "날짜",
+    "시장명": "시장명",
+    "날씨": "날씨",
+    "기온": "기온(평균/11시)",
+    "최저기온": "최저기온",
+    "최고기온": "최고기온",
+    "총방문객": "총방문객(유동인구)",
+}
+
+DEFAULT_SOURCES = {
+    "sales": {
+        "sheet_id": SALES_SHEET_ID,
+        "tabs": ["2023", "2024", "2025", "2026"],
+        "map": {"날짜": "A", "시장명": "B", "팀분류": "C", "정규": "D", "성격": "E",
+                "속성": "F", "출점팀": "G", "매출": "H", "지속가능기금": "I"},
+    },
+    "weather": {
+        "sheet_id": WEATHER_SHEET_ID,
+        "tabs": ["2023", "2024", "2025", "2026"],
+        "map": {k: k for k in WEATHER_FIELDS},   # 헤더 이름으로 매칭
+    },
+    "lists": {
+        "sheet_id": CONFIG_SHEET_ID,
+        "regular_tab": "정규팀리스트",
+        "pilot_tab": "파일럿리스트",
+        "guest_tab": "게스트리스트",
+        "market_tab": "정규시장",
+    },
+}
+
+
+def default_sources():
+    return copy.deepcopy(DEFAULT_SOURCES)
+
+
+# 차트 색: 검증된 기본 범주 팔레트 (순서 고정, 순환 금지)
+SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+OTHER_GRAY = "#9a9a9a"
+GOOD = "#0b7a3e"
+BAD = "#c8372d"
+MUTED = "#8a8a8a"
+
+# 팀분류 이름 → 고정 색 (알려진 분류는 항상 같은 색, 나머지는 남은 슬롯 순서대로)
+KNOWN_CATS = ["농부", "요리", "수공예", "바다", "이벤트", "음료", "가공"]
+
+WEATHER_ICONS = {"맑음": "☀️", "구름많음": "⛅", "흐림": "☁️", "비": "🌧️", "눈": "❄️", "소나기": "🌦️"}
+
+# 정량 KPI 지표
+KPI_METRICS = ["총매출", "개최횟수", "출점팀수(연인원)", "팀당 평균매출", "총방문객", "지속가능기금"]
+KPI_MODES = ["전년 대비 성장률(%)", "목표값 직접 입력"]
+QUAL_STATUS = ["준비", "진행중", "달성", "미달성", "보류"]
+
+REPORT_TYPES = ["시장별 보고서", "월별 보고서", "연간 보고서"]

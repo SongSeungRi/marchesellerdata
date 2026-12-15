@@ -1,4 +1,11 @@
-streamlit>=1.32.0
+streamlit>=1.50.0
 pandas>=2.0.0
+numpy
 plotly>=5.18.0
 reportlab>=4.0.0
+openpyxl>=3.1
+python-docx>=1.1
+matplotlib>=3.8
+gspread>=6.0
+google-auth>=2.0
+anthropic>=0.40
