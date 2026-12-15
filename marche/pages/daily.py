@@ -62,8 +62,9 @@ def render(ctx):
     t = build_list(td, mk, d)
 
     # ── 헤드라인 ─────────────────────────────────────────
+    cmp_txt = "" if pr is None else f" · 비교: 직전 같은 시장 {pr['날짜']:%Y-%m-%d}"
     st.markdown(f"#### {mk} · {d:%Y년 %m월 %d일}  <span class='muted'>{ui.weather_label(row['날씨'], row.get('대표기온'))}"
-                f"{'' if pr is None else f' · 비교: 직전 같은 시장 {pr['날짜']:%Y-%m-%d}'}</span>",
+                f"{cmp_txt}</span>",
                 unsafe_allow_html=True)
     k = st.columns(6)
 

@@ -228,9 +228,10 @@ def status(ctx, year, kpi):
         head = head if not head.empty else ev
         cols = st.columns(min(len(head), 4))
         for col, (_, r) in zip(cols, head.head(4).iterrows()):
+            rate_txt = "-" if pd.isna(r["달성률(%)"]) else f"{r['달성률(%)']:.1f}%"
             col.markdown(
                 f"<div class='card'><div class='t'>{r['시장']} · {r['지표']}</div>"
-                f"<div class='v'>{'-' if pd.isna(r['달성률(%)']) else f'{r['달성률(%)']:.1f}%'}</div>"
+                f"<div class='v'>{rate_txt}</div>"
                 f"<div class='s'>실적 {D.fmt_val(r['실적(누계)'], r['지표'])} / 목표 {D.fmt_val(r['목표'], r['지표'])}</div>"
                 f"<div class='s'>{r['상태']} · 전년 동기 대비 {ui.pill(r['전년 동기 대비(%)'])}</div></div>",
                 unsafe_allow_html=True)
