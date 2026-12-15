@@ -66,6 +66,9 @@ def base_layout(fig, height=380, legend=True, **kw):
         font=dict(size=12), hoverlabel=dict(font_size=12),
         legend=dict(orientation="h", y=1.08, x=0, title=None) if legend else None,
         showlegend=legend, **kw)
+    if legend and "title" in kw:     # 제목이 있으면 범례는 아래로 (겹침 방지)
+        fig.update_layout(legend=dict(orientation="h", y=-0.08, yanchor="top", x=0, title=None),
+                          margin=dict(l=8, r=8, t=44, b=8))
     fig.update_xaxes(showgrid=False, linecolor="#CCC")
     fig.update_yaxes(gridcolor="#EFEFEF", zeroline=False, tickformat=",")
     return fig

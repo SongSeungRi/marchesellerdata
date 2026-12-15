@@ -65,9 +65,15 @@ def read_tab(sheet_id, tab):
 
 
 def pick(df, spec):
-    """열 문자(A, B …) 또는 헤더 이름으로 열 하나 꺼내기"""
+    """열 문자(A, B …) 또는 헤더 이름으로 열 하나 꺼내기. '시장일|A' 처럼 쓰면 앞에서부터 차례로 시도"""
     spec = str(spec or "").strip()
     if not spec:
+        return None
+    if "|" in spec:
+        for part in spec.split("|"):
+            got = pick(df, part)
+            if got is not None:
+                return got
         return None
     if is_letter(spec):
         i = letter_index(spec)
@@ -113,6 +119,9 @@ def _load_sales(src_json, fix_json):
             continue
         df = pd.DataFrame({f: pick(raw, spec) for f, spec in src["map"].items()
                            if pick(raw, spec) is not None})
+        for a in C.TEAM_ATTRS:                      # 매출 시트에 같은 헤더가 있으면 그 값을 우선 사용
+            if a in [str(c).strip() for c in raw.columns]:
+                df["_시트_" + a] = raw[[c for c in raw.columns if str(c).strip() == a][0]].values
         df["원본탭"] = str(tab)
         df["원본행"] = np.arange(len(raw)) + 2   # 시트 행 번호 (헤더=1행)
         frames.append(df)
@@ -125,7 +134,7 @@ def _load_sales(src_json, fix_json):
     df["날짜"] = pd.to_datetime(df["날짜"], errors="coerce")
     df["매출"] = to_num(df["매출"])
     df["지속가능기금"] = to_num(df["지속가능기금"])
-    for c in ["시장명", "팀분류", "정규", "성격", "속성", "출점팀"]:
+    for c in ["시장명", "팀분류", "정규", "출점팀"]:
         df[c] = clean_text(df[c])
     df["원본팀명"] = df["출점팀"]
     if fix:
@@ -172,20 +181,20 @@ def _load_weather(src_json):
     return df.reset_index(drop=True), errors
 
 
-def _list_from_raw(raw):
-    """'팀명' 헤더가 있는 행을 찾아 표로. (_row = 시트 행 번호)"""
+def _list_from_raw(raw, team_header="팀명"):
+    """팀명 헤더가 있는 행을 찾아 표로. (_row = 시트 행 번호, 팀명 열은 항상 '팀명'으로 통일)"""
     if raw is None or raw.empty:
         return pd.DataFrame(columns=["팀명", "_row"]), None
     rows = [list(raw.columns)] + raw.astype(str).values.tolist()
     hdr = None
     for i, r in enumerate(rows):
-        if any(str(v).strip() == "팀명" for v in r):
+        if any(str(v).strip() == team_header for v in r):
             hdr = i
             break
     if hdr is None:
         return pd.DataFrame(columns=["팀명", "_row"]), None
     header = [str(v).strip() for v in rows[hdr]]
-    body = pd.DataFrame(rows[hdr + 1:], columns=header)
+    body = pd.DataFrame(rows[hdr + 1:], columns=["팀명" if h == team_header else h for h in header])
     body = body.loc[:, ~pd.Index(header).duplicated()]
     body["_row"] = np.arange(len(body)) + hdr + 2
     body["팀명"] = clean_text(body["팀명"])
@@ -202,7 +211,7 @@ def _load_lists(src_json):
         if not tab:
             continue
         try:
-            body, header = _list_from_raw(read_tab(src["sheet_id"], tab))
+            body, header = _list_from_raw(read_tab(src["sheet_id"], tab), src.get("team_header") or "팀명")
             out[label] = {"df": body, "header": header, "tab": tab}
         except Exception as e:
             errors.append(f"{label}리스트 '{tab}' 탭: {e}")
@@ -233,7 +242,67 @@ def load_all():
             for t in lists.get(label, {}).get("df", pd.DataFrame(columns=["팀명"]))["팀명"]:
                 status[t] = label
         sales["리스트"] = sales["출점팀"].map(status).fillna("미등록")
+        sales = attach_team_attrs(sales, lists, src["lists"].get("attr_headers") or {})
     return sales, weather, lists, markets, e1 + e2 + e3
+
+
+def team_attr_table(lists, attr_headers):
+    """팀 리스트들에서 팀명 → 소속팀·카테고리1~3 (정규 > 파일럿 > 게스트 순으로 우선)"""
+    frames = []
+    for label in ["정규", "파일럿", "게스트"]:
+        if label not in lists:
+            continue
+        df = lists[label]["df"]
+        out = pd.DataFrame({"출점팀": df["팀명"]})
+        for a in C.TEAM_ATTRS:
+            h = (attr_headers.get(a) or a).strip()
+            out[a] = clean_text(df[h]) if h in df.columns else ""
+        frames.append(out)
+    if not frames:
+        return pd.DataFrame(columns=["출점팀"] + C.TEAM_ATTRS)
+    return pd.concat(frames).drop_duplicates("출점팀", keep="first")
+
+
+def attach_team_attrs(sales, lists, attr_headers):
+    attrs = team_attr_table(lists, attr_headers)
+    sales = sales.merge(attrs, on="출점팀", how="left")
+    for a in C.TEAM_ATTRS:
+        col = sales[a].fillna("") if a in sales else pd.Series("", index=sales.index)
+        if "_시트_" + a in sales.columns:
+            sheet = clean_text(sales["_시트_" + a])
+            col = sheet.where(sheet != "", col)
+            sales = sales.drop(columns="_시트_" + a)
+        sales[a] = col.replace("", C.UNSET)
+    return sales
+
+
+# ── 분류 기준 (팀분류 / 소속팀 / 카테고리1~3 / 카테고리 전체) ──
+def dims(df):
+    """값이 실제로 있는 분류 기준 목록"""
+    out = ["팀분류"]
+    for a in C.TEAM_ATTRS:
+        if a in df.columns and (df[a] != C.UNSET).any():
+            out.append(a)
+    if sum(1 for a in ["카테고리1", "카테고리2", "카테고리3"] if a in out) >= 2:
+        out.append(C.CAT_ALL)
+    return out
+
+
+def by_dim(df, dim):
+    """'분류' 열을 붙인 표. '카테고리 전체'는 팀이 가진 카테고리마다 한 행씩 (합계가 전체보다 커질 수 있음)"""
+    if dim != C.CAT_ALL:
+        return df.assign(분류=df[dim].replace("", C.UNSET) if dim in df.columns else C.UNSET)
+    parts = []
+    for a in ["카테고리1", "카테고리2", "카테고리3"]:
+        if a in df.columns:
+            parts.append(df[df[a] != C.UNSET].assign(분류=lambda d, a=a: d[a]))
+    if not parts:
+        return df.assign(분류=C.UNSET)
+    out = pd.concat(parts)
+    key = [c for c in ["날짜", "시장명", "출점팀"] if c in out.columns] + ["분류"]
+    out = out.drop_duplicates(key)
+    rest = df[~df.index.isin(out.index)].assign(분류=C.UNSET)   # 카테고리가 하나도 없는 팀
+    return pd.concat([out, rest])
 
 
 def clear_cache():
@@ -248,9 +317,9 @@ def team_day(sales):
     """팀 × 시장일 1행 (같은 팀이 한 시장에 여러 줄이면 합산)"""
     if sales.empty:
         return sales
+    extra = {a: (a, "first") for a in C.TEAM_ATTRS if a in sales.columns}
     return (sales.groupby(["날짜", "시장명", "출점팀"], as_index=False)
-                 .agg(팀분류=("팀분류", "first"), 정규=("정규", "first"), 성격=("성격", "first"),
-                      속성=("속성", "first"), 리스트=("리스트", "first"),
+                 .agg(팀분류=("팀분류", "first"), 정규=("정규", "first"), 리스트=("리스트", "first"), **extra,
                       매출=("매출", "sum"), 지속가능기금=("지속가능기금", "sum"),
                       연도=("연도", "first"), 월=("월", "first")))
 

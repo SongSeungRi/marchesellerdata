@@ -153,10 +153,13 @@ def append_to_list(info, name, cat):
     if not info or not info.get("header"):
         return f"⚠️ {name}: 리스트 탭을 찾지 못해 추가하지 못함"
     header = info["header"]
+    team_h = store.sources()["lists"].get("team_header") or "팀명"
     row = []
     for h in header:
-        if h == "팀명":
+        if h == team_h:
             row.append(name)
+        elif h == "소속팀":
+            row.append(f"{cat}팀" if cat and not str(cat).endswith("팀") else (cat or ""))
         elif "분류" in h or "구분" in h:
             row.append(cat or "")
         elif "비밀번호" in h:

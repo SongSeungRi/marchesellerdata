@@ -7,7 +7,7 @@ from plotly.subplots import make_subplots
 
 from .. import config as C
 from .. import data as D
-from .. import nav, ui
+from .. import catx, nav, ui
 
 PANELS = ["매출", "방문객", "기온", "출점팀 수", "방문객당 매출", "팀당 평균 매출"]
 
@@ -26,11 +26,11 @@ def wgroup(w):
 WG_ORDER = ["맑음", "흐림·구름", "비·눈"]
 
 
-def annual_table(md, td):
-    """시장 연간 데이터: 시장일별 + 팀분류별 팀수/총매출/평균매출"""
+def annual_table(md, td, dim="팀분류"):
+    """시장 연간 데이터: 시장일별 + 분류(기본 팀분류)별 팀수/총매출/평균매출"""
     base = md[["날짜", "시장명", "날씨", "최고기온", "총방문객", "매출", "출점팀수", "팀당평균매출",
                "방문객당매출", "지속가능기금"]].copy()
-    cd = D.category_by_day(td)
+    cd = D.category_by_day(D.by_dim(td, dim).assign(팀분류=lambda d: d["분류"]))
     cd = cd[cd.set_index(["날짜", "시장명"]).index.isin(base.set_index(["날짜", "시장명"]).index)]
     if not cd.empty:
         wide = cd.pivot_table(index=["날짜", "시장명"], columns="팀분류", values=["팀수", "총매출", "평균매출"])
@@ -80,21 +80,22 @@ def render(ctx):
     if y0 != y1:
         yearly(m, t)
 
-    t_flow, t_rel, t_cat, t_tbl = st.tabs(["📈 흐름 한눈에", "🔗 외부요인 관계", "🧺 팀분류 구성", "📋 연간 데이터 표"])
+    t_flow, t_rel, t_cat, t_tbl = st.tabs(["📈 흐름 한눈에", "🔗 외부요인 관계", "🏷️ 카테고리별 분석", "📋 연간 데이터 표"])
     with t_flow:
         flow(m, t, mk)
     with t_rel:
         relation(m)
     with t_cat:
-        composition(t)
+        catx.period_section(t, m, td, f"mk_cat_{mk}")
     with t_tbl:
-        tbl = annual_table(m, t)
+        tdim = catx.dim_picker(t, "mk_tbl_dim", "표에 펼칠 분류 기준", default="팀분류")
+        tbl = annual_table(m, t, tdim)
         money = [c for c in tbl.columns if c in ("매출", "팀당평균매출", "방문객당매출", "지속가능기금")
                  or c.endswith("총매출") or c.endswith("평균매출")]
         count = ["총방문객", "출점팀수"] + [c for c in tbl.columns if c.endswith("팀수")]
-        st.caption("시장일 1행 = 날짜 · 시장명 · 날씨 · 유동인구 · 매출 · 출점팀 수 + 팀분류별(팀수·총매출·평균매출). "
+        st.caption(f"시장일 1행 = 날짜 · 시장명 · 날씨 · 유동인구 · 매출 · 출점팀 수 + {tdim}별(팀수·총매출·평균매출). "
                    "행을 선택하면 그날의 출점팀 순위를 볼 수 있어요.")
-        idx = ui.table(tbl, f"mk_tbl_{mk}_{y0}_{y1}", money=money, count=count, dec=["최고기온"], dates=["날짜"],
+        idx = ui.table(tbl, f"mk_tbl_{mk}_{y0}_{y1}_{tdim}", money=money, count=count, dec=["최고기온"], dates=["날짜"],
                        hidden=["지속가능기금"], select=True, pinned=["날짜"],
                        download_name=f"{mk}_{period}_연간데이터")
         if idx is not None:
@@ -245,38 +246,6 @@ def relation(m):
             ui.chart(fig, key="mk_tbar")
             ui.table(tg.assign(기온구간=tg["기온구간"].astype(str)), "mk_ttable", money=["평균매출"],
                      count=["시장일", "평균방문객"])
-
-
-def composition(t):
-    if t.empty:
-        return
-    cd = t.groupby(["날짜", "팀분류"]).agg(총매출=("매출", "sum"), 팀수=("출점팀", "nunique")).reset_index()
-    cd["평균매출"] = cd["총매출"] / cd["팀수"]
-    cmap = ui.cat_colors(t["팀분류"].unique())
-    order = cd.groupby("팀분류")["총매출"].sum().sort_values(ascending=False).index.tolist()
-    metric = st.radio("지표", ["총매출", "팀당 평균매출", "팀 수"], horizontal=True, key="mk_comp_metric")
-    col = {"총매출": "총매출", "팀당 평균매출": "평균매출", "팀 수": "팀수"}[metric]
-    fig = go.Figure()
-    for c in order:
-        s = cd[cd["팀분류"] == c]
-        if metric == "팀당 평균매출":
-            fig.add_trace(go.Scatter(x=s["날짜"], y=s[col], mode="lines+markers", name=c,
-                                     line=dict(color=cmap[c], width=2), marker=dict(size=7),
-                                     hovertemplate=f"{c}<br>%{{x|%Y-%m-%d}}<br>%{{y:,.0f}}<extra></extra>"))
-        else:
-            fig.add_trace(go.Bar(x=s["날짜"], y=s[col], name=c, marker_color=cmap[c],
-                                 marker_line=dict(color="white", width=1),
-                                 hovertemplate=f"{c}<br>%{{x|%Y-%m-%d}}<br>%{{y:,.0f}}<extra></extra>"))
-    ui.base_layout(fig, height=400, barmode="stack")
-    ui.date_axis(fig)
-    ui.chart(fig, key=f"mk_comp_{metric}")
-    st.caption("범례를 누르면 그 분류를 숨기거나 보일 수 있어요.")
-    summ = (t.groupby("팀분류").agg(출점=("출점팀", "count"), 팀수=("출점팀", "nunique"), 총매출=("매출", "sum"),
-                                  평균매출=("매출", "mean"), 중앙값=("매출", "median")).reset_index()
-              .sort_values("총매출", ascending=False))
-    summ["매출 비중(%)"] = summ["총매출"] / summ["총매출"].sum() * 100
-    ui.table(summ, "mk_comp_tbl", money=["총매출", "평균매출", "중앙값"], count=["출점", "팀수"], dec=["매출 비중(%)"],
-             download_name="팀분류별요약")
 
 
 def day_peek(td, mk, d):

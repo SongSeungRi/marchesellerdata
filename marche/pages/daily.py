@@ -6,7 +6,7 @@ import streamlit as st
 
 from .. import config as C
 from .. import data as D
-from .. import ui
+from .. import catx, ui
 
 SORTS = {
     "매출": "매출",
@@ -46,7 +46,8 @@ def build_list(td, mk, d):
     return t
 
 
-LIST_COLS = ["순위", "분류내 순위", "팀분류", "출점팀", "리스트", "매출", "매출 비중(%)",
+LIST_COLS = ["순위", "분류내 순위", "팀분류", "출점팀", "리스트", "소속팀", "카테고리1", "카테고리2", "카테고리3",
+             "매출", "매출 비중(%)",
              "직전같은시장일", "직전같은시장 매출", "직전같은시장 대비(원)", "직전같은시장 대비(%)",
              "직전시장일", "직전시장명", "직전시장 매출", "직전시장 대비(%)",
              "최근1년 평균", "최근1년 출점", "1년평균 대비(%)", "지속가능기금"]
@@ -104,35 +105,9 @@ def render(ctx):
                 if len(df_) > 8:
                     st.caption(f"외 {len(df_) - 8}팀 — 아래 표에서 정렬해 보세요")
 
-    # ── 팀분류별 요약 ─────────────────────────────────────
-    st.markdown("##### 팀분류별 요약")
-    cat = (t.groupby("팀분류").agg(팀수=("출점팀", "nunique"), 총매출=("매출", "sum"), 평균매출=("매출", "mean"),
-                                 최고매출=("매출", "max"), 최저매출=("매출", "min")).reset_index())
-    if pr is not None:
-        p = td[(td["날짜"] == pr["날짜"]) & (td["시장명"] == mk)]
-        pc = p.groupby("팀분류").agg(직전팀수=("출점팀", "nunique"), 직전총매출=("매출", "sum"),
-                                  직전평균매출=("매출", "mean")).reset_index()
-        cat = cat.merge(pc, on="팀분류", how="outer")
-        cat["평균매출 증감(%)"] = D.pct(cat["평균매출"], cat["직전평균매출"])
-    cat["매출 비중(%)"] = cat["총매출"] / cat["총매출"].sum() * 100
-    cat = cat.sort_values("총매출", ascending=False)
+    # ── 카테고리별 분석 ───────────────────────────────────
     cmap = ui.cat_colors(td["팀분류"].unique())
-    left, right = st.columns([3, 2])
-    with left:
-        ui.table(cat, "daily_cat", money=["총매출", "평균매출", "최고매출", "최저매출", "직전총매출", "직전평균매출"],
-                 count=["팀수", "직전팀수"], pct=["평균매출 증감(%)"], dec=["매출 비중(%)"],
-                 download_name=f"{d:%Y%m%d}_{mk}_팀분류요약")
-    with right:
-        fig = go.Figure()
-        fig.add_trace(go.Bar(x=cat["팀분류"], y=cat["평균매출"], name="이번 시장", showlegend=False,
-                             marker_color=[cmap.get(c, C.MUTED) for c in cat["팀분류"]],
-                             hovertemplate="%{x}<br>팀당 평균 %{y:,.0f}원<extra>이번</extra>"))
-        if pr is not None:
-            fig.add_trace(go.Scatter(x=cat["팀분류"], y=cat["직전평균매출"], mode="markers", name="직전 같은 시장",
-                                     marker=dict(symbol="diamond", size=12, color="#333"),
-                                     hovertemplate="%{x}<br>직전 %{y:,.0f}원<extra></extra>"))
-        ui.base_layout(fig, height=300, title=dict(text="팀분류별 팀당 평균 매출", font=dict(size=13)))
-        ui.chart(fig, key="daily_cat_chart")
+    dim = catx.day_section(td, mk, d, None if pr is None else pr["날짜"], "daily_cat")
 
     # ── 출점팀 순위 ───────────────────────────────────────
     st.markdown("##### 출점팀 매출 순위")
@@ -142,25 +117,29 @@ def render(ctx):
     lists = sorted(t["리스트"].unique().tolist())
     lf = s3.multiselect("리스트 구분", lists, placeholder="전체", key="daily_list_f")
     topn = len(t) if len(t) <= 10 else s4.slider("그래프에 보일 팀 수", 10, len(t), min(40, len(t)), key="daily_topn")
-    cats = ["전체"] + cat["팀분류"].tolist()
-    tabs = st.tabs([f"{c} ({len(t) if c == '전체' else int((t['팀분류'] == c).sum())})" for c in cats])
+    tb = D.by_dim(t, dim)
+    order = tb.groupby("분류")["매출"].sum().sort_values(ascending=False).index.tolist()
+    cats = ["전체"] + order
+    st.caption(f"탭은 위에서 고른 분류 기준({dim})으로 나뉘어요.")
+    tabs = st.tabs([f"{c} ({len(t) if c == '전체' else int((tb['분류'] == c).sum())})" for c in cats])
     picked_team = None
     for tab, c in zip(tabs, cats):
         with tab:
-            v = t if c == "전체" else t[t["팀분류"] == c]
+            v = t if c == "전체" else tb[tb["분류"] == c].drop(columns="분류")
             if lf:
                 v = v[v["리스트"].isin(lf)]
             asc = order == "낮은순"
             if SORTS[sort_label] in ("출점팀", "팀분류"):
                 asc = not asc
             v = v.sort_values(SORTS[sort_label], ascending=asc, na_position="last")
-            chosen = team_bar(v.head(topn), cmap, f"daily_bar_{c}")
+            chosen = team_bar(v.head(topn), cmap, f"daily_bar_{dim}_{c}")
             st.caption("표의 열 제목을 눌러도 정렬돼요. 행을 선택하거나 그래프 막대를 누르면 아래에 그 팀의 매출 흐름이 나와요.")
-            idx = ui.table(v[LIST_COLS], f"daily_list_{c}",
+            idx = ui.table(v[[x for x in LIST_COLS if x in v.columns]], f"daily_list_{dim}_{c}",
                            money=["매출", "직전같은시장 매출", "직전같은시장 대비(원)", "직전시장 매출", "최근1년 평균", "지속가능기금"],
                            count=["순위", "분류내 순위", "최근1년 출점"],
                            pct=["직전같은시장 대비(%)", "직전시장 대비(%)", "1년평균 대비(%)"], dec=["매출 비중(%)"],
-                           dates=["직전같은시장일", "직전시장일"], hidden=["분류내 순위", "매출 비중(%)", "직전시장명", "최근1년 출점", "지속가능기금"],
+                           dates=["직전같은시장일", "직전시장일"], hidden=["분류내 순위", "매출 비중(%)", "직전시장명", "최근1년 출점", "지속가능기금", "소속팀",
+                                   "카테고리2", "카테고리3"],
                            select=True, pinned=["출점팀"], download_name=f"{d:%Y%m%d}_{mk}_{c}_출점팀매출")
             if idx is not None:
                 picked_team = v.loc[idx, "출점팀"]

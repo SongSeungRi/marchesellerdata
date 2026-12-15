@@ -78,7 +78,8 @@ def source_block(key, title, fields, src, help_text):
 def sources_ui():
     src = store.sources()
     st.caption("시트 구조가 바뀌거나 다른 시트를 쓰게 되면 여기서 바꾸고 저장하세요. 열은 'A' 같은 열 문자나 "
-               "'매출총액' 같은 헤더 이름 둘 다 쓸 수 있어요. 시트는 '링크가 있는 모든 사용자 보기'로 공개돼 있거나 "
+               "'매출총액' 같은 헤더 이름 둘 다 쓸 수 있어요. '시장일|A'처럼 쓰면 헤더 이름으로 먼저 찾고 없으면 A열을 써요. "
+               "열을 지우거나 순서를 바꿀 수 있으니 헤더 이름을 쓰는 걸 권해요. 시트는 '링크가 있는 모든 사용자 보기'로 공개돼 있거나 "
                "서비스 계정에 공유돼 있어야 해요.")
     new_sales = source_block("sales", "① 출점팀 매출", C.SALES_FIELDS, src["sales"],
                              "탭마다 같은 열 구조여야 해요. 새 연도 탭이 생기면 탭 이름에 추가하세요 (예: 2027).")
@@ -95,11 +96,18 @@ def sources_ui():
     pil = c[1].text_input("파일럿리스트 탭", l["pilot_tab"])
     gue = c[2].text_input("게스트리스트 탭", l["guest_tab"])
     mkt = c[3].text_input("정규시장 탭", l["market_tab"])
-    st.caption("팀 리스트 탭에는 '팀명' 이라고 적힌 헤더 칸이 있어야 해요 (위쪽 제목 행은 건너뛰어요).")
+    st.caption("팀 리스트 탭에서 찾을 헤더 이름 — 위쪽 제목 행은 건너뛰고, 팀명 헤더가 있는 행부터 읽어요. "
+               "소속팀·카테고리는 분석 페이지의 '분류 기준'으로 쓰여요.")
+    ah = l.get("attr_headers") or {}
+    h = st.columns(5)
+    team_h = h[0].text_input("팀명 헤더", l.get("team_header") or "팀명")
+    attr_h = {a: h[i + 1].text_input(f"{a} 헤더", ah.get(a, a), key=f"src_attr_{a}") for i, a in enumerate(C.TEAM_ATTRS)}
     x, y, _ = st.columns([1, 1, 3])
     if x.button("💾 연결 설정 저장", type="primary"):
         store.put("sources", {"sales": new_sales, "weather": new_weather,
                               "lists": {"sheet_id": store.sheet_id_from(lid), "regular_tab": reg.strip(),
+                                        "team_header": team_h.strip() or "팀명",
+                                        "attr_headers": {k: v.strip() for k, v in attr_h.items()},
                                         "pilot_tab": pil.strip(), "guest_tab": gue.strip(), "market_tab": mkt.strip()}})
         D.clear_cache()
         st.success("저장했어요. 데이터를 다시 불러옵니다.")

@@ -238,17 +238,27 @@ def load_regular_markets():
 @st.cache_data(ttl=86400)
 def load_sales():
     """매출 데이터 로드"""
-    # 시장일(0)|시장명(1)|팀분류(2)|정규(3)|성격(4)|속성(5)|출점팀명(6)|매출총액(7)|지속가능기금(8)
-    COL = {"날짜":0,"시장명":1,"팀분류":2,"출점팀":6,"매출":7,"지속가능기금":8}
+    # 헤더 이름으로 열을 찾음 → 성격·속성 같은 열을 지우거나 순서를 바꿔도 안전
+    HEADERS = {"날짜": ["시장일", "날짜"], "시장명": ["시장명"], "팀분류": ["팀분류"],
+               "출점팀": ["출점팀명", "출점팀"], "매출": ["매출총액", "매출"], "지속가능기금": ["지속가능기금"]}
+    # 헤더를 못 찾을 때만 쓰는 예전 열 위치 (시장일|시장명|팀분류|정규|성격|속성|출점팀명|매출총액|지속가능기금)
+    OLD_POS = {"날짜":0,"시장명":1,"팀분류":2,"출점팀":6,"매출":7,"지속가능기금":8}
     dfs = []
     for year in YEARS:
         url = f"https://docs.google.com/spreadsheets/d/{SALES_SHEET_ID}/gviz/tq?tqx=out:csv&sheet={year}"
         try:
             df = pd.read_csv(url, header=0)
             if df.empty: continue
-            cols = df.columns.tolist()
-            rename = {cols[idx]: name for name, idx in COL.items() if idx < len(cols)}
-            df = df.rename(columns=rename)
+            cols = [str(c).strip() for c in df.columns]
+            df.columns = cols
+            rename = {}
+            for name, cands in HEADERS.items():
+                hit = next((c for c in cands if c in cols), None)
+                if hit is None and OLD_POS[name] < len(cols):
+                    hit = cols[OLD_POS[name]]
+                if hit is not None:
+                    rename[hit] = name
+            df = df[list(rename)].rename(columns=rename)
             df["연도"] = year
             keep = [c for c in ["날짜","시장명","팀분류","출점팀","매출","지속가능기금","연도"] if c in df.columns]
             dfs.append(df[keep])
